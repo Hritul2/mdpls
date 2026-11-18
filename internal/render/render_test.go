@@ -133,3 +133,29 @@ func TestIndexPageKeepsFoldersOpenAcrossRefresh(t *testing.T) {
 		t.Fatal("index page script should restore open folders")
 	}
 }
+
+func TestMermaidFenceBecomesDiagram(t *testing.T) {
+	out := render(t, true, "```mermaid\nflowchart TD\n  A[\"x<br/>y\"] --> B\n```\n\n```go\nx := 1\n```\n")
+	if !strings.Contains(out, `<pre class="mermaid">flowchart TD`) {
+		t.Fatalf("mermaid fence not turned into a diagram block:\n%s", out)
+	}
+	if !strings.Contains(out, `A[&quot;x&lt;br/&gt;y&quot;] --&gt; B`) {
+		t.Fatalf("mermaid source should be HTML-escaped verbatim:\n%s", out)
+	}
+	if strings.Count(out, `class="chroma"`) != 1 {
+		t.Fatalf("other fences should still be highlighted, mermaid should not:\n%s", out)
+	}
+}
+
+func TestPageDrawsMermaidWithoutLive(t *testing.T) {
+	page, err := Page(Doc{Title: "x", Body: []byte(`<pre class="mermaid">graph TD</pre>`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "/__mdpls/mermaid.js") {
+		t.Fatal("pages should load mermaid even when live reload is off")
+	}
+	if len(MermaidJS) < 1<<20 {
+		t.Fatal("embedded mermaid bundle missing")
+	}
+}

@@ -28,6 +28,7 @@ func New(allowHTML bool) *Renderer {
 		goldmark.WithExtensions(
 			extension.GFM, // tables, task lists, strikethrough, autolinks
 			extension.Footnote,
+			mermaidExt{}, // ```mermaid fences become diagrams, not highlighted code
 			highlighting.NewHighlighting(
 				highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
 			),

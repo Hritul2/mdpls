@@ -99,6 +99,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(s.css)
 		return
+	case "/__mdpls/mermaid.js":
+		// Embedded and versioned with the binary, so it can be cached.
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Write(render.MermaidJS)
+		return
 	case "/__mdpls/events":
 		s.events(w, r)
 		return

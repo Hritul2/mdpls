@@ -23,7 +23,8 @@ mdpls  serving /Users/you/your-repo
 - **Live.** Save a file and the open page updates in place — no reload, no lost
   scroll position. New files show up in the index on their own.
 - **GitHub-flavored.** Tables, task lists, strikethrough, autolinks, footnotes,
-  heading anchors, front matter hidden, syntax highlighting for ~250 languages.
+  heading anchors, front matter hidden, syntax highlighting for ~250 languages,
+  and ```` ```mermaid ```` diagrams (bundled, so they render offline too).
 - **One small binary.** No runtime, no Node, no pandoc. Ctrl-C and it's gone.
 - **Yours to style.** Colours, fonts, width and code theme live in a JSON file.
 - **Local only.** Binds to `127.0.0.1`, serves nothing outside the root, makes no

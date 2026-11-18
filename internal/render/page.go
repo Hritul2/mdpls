@@ -28,6 +28,199 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <link rel="stylesheet" href="/__mdpls/style.css">
 </head><body><main id="page"><article class="markdown-body" id="md">{{.Body}}</article></main>
 <a class="mdpls-credit" href="https://github.com/Hritul2" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>made by Hritul2</a>
+<script>
+// Mermaid: ` + "```mermaid" + ` blocks arrive as <pre class="mermaid"> holding the source.
+// The bundle is only fetched (from mdpls itself) when a page has one.
+(function () {
+  var md = document.getElementById('md');
+  var cache = {}, ready = null, queue = Promise.resolve(), seq = 0;
+
+  function load() {
+    if (ready) return ready;
+    ready = new Promise(function (ok, fail) {
+      var s = document.createElement('script');
+      s.src = '/__mdpls/mermaid.js';
+      s.onload = function () {
+        var cs = getComputedStyle(document.documentElement);
+        function v(name) {
+          var x = cs.getPropertyValue(name).trim();
+          return /^#[0-9a-f]{3,8}$/i.test(x) ? x : undefined; // mermaid only understands real colours
+        }
+        var dark = cs.colorScheme.indexOf('dark') >= 0;
+        window.mermaid.initialize({
+          startOnLoad: false, securityLevel: 'strict', theme: 'base',
+          fontFamily: cs.getPropertyValue('--font-body'),
+          themeVariables: {
+            darkMode: dark, background: v('--bg'),
+            primaryColor: v('--surface') || (dark ? '#1a1a1a' : '#f6f8fa'),
+            primaryTextColor: v('--text'), primaryBorderColor: v('--muted'),
+            secondaryColor: v('--bg'), tertiaryColor: v('--bg'),
+            lineColor: v('--muted'), textColor: v('--text'),
+            clusterBkg: v('--bg'), clusterBorder: v('--border'),
+            edgeLabelBackground: v('--surface'), noteBkgColor: v('--surface'),
+            noteTextColor: v('--text'), noteBorderColor: v('--border'),
+            fontFamily: cs.getPropertyValue('--font-body')
+          }
+        });
+        ok(window.mermaid);
+      };
+      s.onerror = function () { ready = null; fail(new Error('could not load /__mdpls/mermaid.js')); };
+      document.head.appendChild(s);
+    });
+    return ready;
+  }
+
+  var MAG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="M10.5 10.5 14 14M5 7h4M7 5v4"/></svg>';
+
+  function show(pre, svg) {
+    pre.innerHTML = svg;
+    pre.dataset.done = '1';
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'mermaid-zoom'; b.innerHTML = MAG;
+    b.title = 'Magnify'; b.setAttribute('aria-label', 'Magnify diagram');
+    pre.appendChild(b);
+  }
+
+  // Click a diagram (or its magnifier) to open it full screen:
+  // scroll / pinch to zoom at the cursor, drag to pan, Esc to close.
+  md.addEventListener('click', function (e) {
+    var pre = e.target.closest && e.target.closest('pre.mermaid[data-done]:not(.mermaid-error)');
+    if (pre && (e.target.closest('.mermaid-zoom') || !getSelection().toString())) magnify(pre);
+  });
+
+  function magnify(pre) {
+    var src = pre.querySelector('svg');
+    if (!src) return;
+    var vb = src.viewBox && src.viewBox.baseVal, rect = src.getBoundingClientRect();
+    var w = (vb && vb.width) || rect.width, h = (vb && vb.height) || rect.height;
+    var opener = document.activeElement;
+
+    var box = document.createElement('div');
+    box.className = 'mermaid-lightbox';
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Diagram');
+    box.innerHTML = '<div class="mermaid-tools">' +
+      '<button type="button" data-z="out" aria-label="Zoom out">−</button>' +
+      '<span class="mermaid-pct"></span>' +
+      '<button type="button" data-z="in" aria-label="Zoom in">+</button>' +
+      '<button type="button" data-z="fit">Fit</button>' +
+      '<button type="button" data-z="close" aria-label="Close">✕</button></div>';
+    var svg = src.cloneNode(true);
+    svg.removeAttribute('style');
+    svg.setAttribute('width', w); svg.setAttribute('height', h);
+    box.insertBefore(svg, box.firstChild);
+    var pct = box.querySelector('.mermaid-pct');
+
+    var s = 1, x = 0, y = 0;
+    function apply() {
+      svg.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
+      pct.textContent = Math.round(s * 100) + '%';
+    }
+    function fit() {
+      s = Math.min(3, (innerWidth - 64) / w, (innerHeight - 112) / h);
+      x = (innerWidth - w * s) / 2; y = (innerHeight - 48 - h * s) / 2;
+      apply();
+    }
+    function zoomAt(f, cx, cy) {
+      var ns = Math.min(10, Math.max(0.1, s * f));
+      x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s; s = ns;
+      apply();
+    }
+    function close() {
+      box.remove();
+      document.documentElement.style.overflow = '';
+      removeEventListener('keydown', key, true);
+      if (opener && opener.focus) opener.focus();
+    }
+    function key(e) {
+      if (e.key === 'Escape') close();
+      else if (e.key === '+' || e.key === '=') zoomAt(1.25, innerWidth / 2, innerHeight / 2);
+      else if (e.key === '-') zoomAt(0.8, innerWidth / 2, innerHeight / 2);
+      else if (e.key === '0') fit();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    }
+
+    box.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY);
+    }, { passive: false });
+
+    var drag = null, moved = false;
+    box.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('.mermaid-tools')) return;
+      drag = { px: e.clientX, py: e.clientY, x: x, y: y, bg: e.target === box }; moved = false;
+      box.setPointerCapture(e.pointerId); box.classList.add('dragging');
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.px, dy = e.clientY - drag.py;
+      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      x = drag.x + dx; y = drag.y + dy; apply();
+    });
+    box.addEventListener('pointerup', function (e) {
+      if (!drag) return;
+      var wasBg = drag.bg; // captured pointerup always targets box, so remember the press target
+      drag = null; box.classList.remove('dragging');
+      if (!moved && wasBg) close(); // a plain click on the backdrop
+    });
+    box.querySelector('.mermaid-tools').addEventListener('click', function (e) {
+      var z = e.target.closest('button');
+      if (!z) return;
+      if (z.dataset.z === 'in') zoomAt(1.25, innerWidth / 2, innerHeight / 2);
+      else if (z.dataset.z === 'out') zoomAt(0.8, innerWidth / 2, innerHeight / 2);
+      else if (z.dataset.z === 'fit') fit();
+      else close();
+    });
+
+    addEventListener('keydown', key, true);
+    document.documentElement.style.overflow = 'hidden';
+    document.body.appendChild(box);
+    fit();
+    box.querySelector('[data-z="close"]').focus();
+  }
+  function fail(pre, src, err) {
+    pre.textContent = '';
+    var msg = document.createElement('div');
+    msg.className = 'mermaid-error-msg';
+    msg.textContent = 'Mermaid: ' + ((err && err.message) || err);
+    var code = document.createElement('code');
+    code.textContent = src;
+    pre.appendChild(msg); pre.appendChild(code);
+    pre.classList.add('mermaid-error');
+    pre.dataset.done = '1';
+  }
+
+  function draw() {
+    var todo = [];
+    md.querySelectorAll('pre.mermaid:not([data-done])').forEach(function (pre) {
+      var src = pre.textContent;
+      // Live refreshes repaint unchanged diagrams instantly, without flicker.
+      if (cache[src]) show(pre, cache[src]); else todo.push([pre, src]);
+    });
+    if (!todo.length) return;
+    load().then(function (mermaid) {
+      todo.forEach(function (t) {
+        // One at a time: mermaid's renders share global state.
+        queue = queue.then(function () {
+          var id = 'mdpls-mermaid-' + (++seq);
+          return mermaid.render(id, t[1]).then(function (r) {
+            cache[t[1]] = r.svg;
+            if (t[0].isConnected) show(t[0], r.svg);
+          }, function (err) {
+            var stray = document.getElementById('d' + id);
+            if (stray) stray.remove();
+            if (t[0].isConnected) fail(t[0], t[1], err);
+          });
+        });
+      });
+    }, function (err) {
+      todo.forEach(function (t) { fail(t[0], t[1], err); });
+    });
+  }
+  window.mdplsDraw = draw;
+  draw();
+})();
+</script>
 {{if .Live}}<script>
 (function () {
   var base = document.title, index = {{.Index}};
@@ -82,6 +275,7 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
         if (h === null) return;
         md.innerHTML = h;
         if (index) { restore(); controls(); }
+        window.mdplsDraw();
       });
   };
 })();
@@ -208,6 +402,50 @@ main { max-width: var(--max-width); margin: 0 auto; padding: 3rem 1rem 6rem; }
 .markdown-body details { margin: 1rem 0; }
 .markdown-body summary { cursor: pointer; }
 .markdown-body .footnotes { font-size: 0.875em; color: var(--muted); }
+
+/* Mermaid diagrams: source shows until the SVG is drawn */
+.markdown-body pre.mermaid { color: var(--muted); }
+.markdown-body pre.mermaid[data-done] { color: var(--text); text-align: center; font-family: var(--font-body); line-height: normal; }
+.markdown-body pre.mermaid svg { max-width: 100%; height: auto; }
+.markdown-body pre.mermaid.mermaid-error { text-align: left; font-family: var(--font-mono); }
+.markdown-body .mermaid-error-msg { color: var(--accent); margin-bottom: 0.75rem; white-space: pre-wrap; }
+.markdown-body pre.mermaid[data-done] { position: relative; cursor: zoom-in; }
+.markdown-body pre.mermaid.mermaid-error { cursor: auto; }
+.mermaid-zoom {
+  position: absolute; top: 0.6rem; right: 0.6rem; display: grid; place-items: center;
+  width: 2rem; height: 2rem; padding: 0; cursor: pointer;
+  color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  opacity: 0; transition: opacity 150ms ease-out, color 150ms ease-out;
+}
+.markdown-body pre.mermaid:hover .mermaid-zoom, .mermaid-zoom:focus-visible { opacity: 1; }
+.mermaid-zoom:hover { color: var(--accent); }
+@media (hover: none) { .mermaid-zoom { opacity: 1; } }
+
+/* Magnified diagram: full screen, zoom and pan */
+.mermaid-lightbox {
+  position: fixed; inset: 0; z-index: 100; overflow: hidden; cursor: grab; touch-action: none;
+  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(6px);
+  animation: mdpls-fade 150ms ease-out;
+}
+.mermaid-lightbox.dragging { cursor: grabbing; }
+.mermaid-lightbox > svg { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; user-select: none; }
+.mermaid-tools {
+  position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0.15rem; padding: 0.3rem;
+  font: 500 0.8rem var(--font-body); color: var(--muted);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); cursor: default;
+}
+.mermaid-tools button {
+  font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 999px;
+  min-width: 2rem; height: 2rem; padding: 0 0.65rem; cursor: pointer;
+}
+.mermaid-tools button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.mermaid-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mermaid-pct { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+@keyframes mdpls-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mermaid-lightbox { animation: none; } .mermaid-zoom { transition: none; } }
+@media print { .mermaid-zoom { display: none; } }
 
 /* Credit, bottom right */
 .mdpls-credit {
