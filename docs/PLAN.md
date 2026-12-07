@@ -36,6 +36,9 @@ browser, live, installable with Homebrew and published as open source.
 5. `server` — routing, index, static files, traversal/symlink/host safety, live events
 6. `app` + `main` — banner, browser, shutdown, `config` command
 7. GoReleaser, CI and release workflows, README
+8. `--html` export — `mdpls <file.md> --html <out.html>` writes one standalone
+   page: theme CSS inlined, no live reload, mermaid from the jsDelivr CDN
+   (same version as the embedded bundle)
 
 ## Publishing
 

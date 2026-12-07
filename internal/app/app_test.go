@@ -167,3 +167,42 @@ func waitForURL(t *testing.T, out *syncBuffer) string {
 	t.Fatalf("no URL printed; output %q", out.String())
 	return ""
 }
+
+func TestExportWritesStandaloneHTML(t *testing.T) {
+	a, out, errOut, opened := env(t)
+	dir := t.TempDir()
+	in := filepath.Join(dir, "notes.md")
+	os.WriteFile(in, []byte("# Hello\n\n```mermaid\ngraph TD\n  A --> B\n```\n"), 0o644)
+	dst := filepath.Join(dir, "notes.html")
+
+	if code := a.Run(context.Background(), []string{in, "--html", dst}); code != 0 {
+		t.Fatalf("code %d stderr %q", code, errOut.String())
+	}
+	page, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<title>notes.md</title>", `id="hello"`, "<style>", "--bg:", `<pre class="mermaid">`, "cdn.jsdelivr.net"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("exported page missing %q", want)
+		}
+	}
+	if strings.Contains(string(page), "EventSource") {
+		t.Error("exported page should not live-reload")
+	}
+	if !strings.Contains(out.String(), dst) || len(*opened) != 0 {
+		t.Errorf("stdout %q opened %v", out.String(), *opened)
+	}
+}
+
+func TestExportRejectsNonMarkdown(t *testing.T) {
+	dir := t.TempDir()
+	txt := filepath.Join(dir, "a.txt")
+	os.WriteFile(txt, []byte("x"), 0o644)
+	for _, in := range []string{txt, dir, filepath.Join(dir, "missing.md")} {
+		a, _, errOut, _ := env(t)
+		if code := a.Run(context.Background(), []string{in, "--html", filepath.Join(dir, "o.html")}); code != 2 {
+			t.Errorf("%s: code %d stderr %q", in, code, errOut.String())
+		}
+	}
+}

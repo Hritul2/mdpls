@@ -57,6 +57,7 @@ sudo rpm -i mdpls_*_linux_amd64.rpm      # Fedora/RHEL
 
 ```
 mdpls [path] [options]
+mdpls <file.md> --html <out.html>
 mdpls config
 ```
 
@@ -65,11 +66,13 @@ mdpls config
 | `mdpls` | serve the current repo, open the index |
 | `mdpls docs/guide.md` | serve the repo that file is in, open that file |
 | `mdpls docs/` | serve the repo, open the `docs/` listing |
+| `mdpls notes.md --html notes.html` | write `notes.md` as one standalone HTML page, no server |
 | `mdpls config` | print where the config lives and what's in it |
 
 | Option | |
 |---|---|
 | `--port <n>` | first port to try (default from config) |
+| `--html <file>` | write the markdown file to this HTML file instead of serving it |
 | `--no-open` | don't open the browser |
 | `-v`, `--version` | print the version |
 | `-h`, `--help` | show help |
@@ -79,6 +82,13 @@ directory). Outside a git repo, it's the directory itself.
 
 Press **Ctrl-C** to stop. Get a command wrong and mdpls tells you what's off and
 points you at `mdpls --help`.
+
+### Exporting to HTML
+
+`mdpls notes.md --html notes.html` writes a single file you can send to anyone
+or open straight from disk. It uses your configured theme with the stylesheet
+inlined, and has no live reload. Mermaid diagrams are the one thing that needs
+the network: the page loads mermaid 11.4.1 from jsDelivr when it has a diagram.
 
 ### The port
 

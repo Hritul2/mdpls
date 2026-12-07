@@ -17,6 +17,7 @@ import (
 	"github.com/Hritul2/mdpls/internal/cli"
 	"github.com/Hritul2/mdpls/internal/config"
 	"github.com/Hritul2/mdpls/internal/port"
+	"github.com/Hritul2/mdpls/internal/render"
 	"github.com/Hritul2/mdpls/internal/root"
 	"github.com/Hritul2/mdpls/internal/server"
 )
@@ -82,7 +83,46 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		fmt.Fprintf(a.Stdout, "%s\n\n%s", cfgPath, raw)
 		return ExitOK
 	}
+	if opts.Command == cli.CmdExport {
+		return a.export(opts, cfg)
+	}
 	return a.serve(ctx, opts, cfg, cfgPath)
+}
+
+// export writes one markdown file as a standalone HTML page: the configured
+// theme inlined, no live reload, mermaid from a CDN.
+func (a *App) export(opts cli.Options, cfg config.Config) int {
+	info, err := os.Stat(opts.Path)
+	if err != nil {
+		return a.usageError("no such file: " + opts.Path)
+	}
+	if info.IsDir() || !server.IsMarkdown(opts.Path) {
+		return a.usageError("--html needs a markdown file, not " + opts.Path)
+	}
+	src, err := os.ReadFile(opts.Path)
+	if err != nil {
+		return a.fail(err)
+	}
+	body, err := render.New(cfg.AllowHTML).Markdown(src)
+	if err != nil {
+		return a.fail(err)
+	}
+	css, err := render.CSS(cfg.Theme)
+	if err != nil {
+		return a.fail(err)
+	}
+	page, err := render.Page(render.Doc{
+		Title: filepath.Base(opts.Path), Body: body,
+		CSS: css, MermaidSrc: render.MermaidCDN,
+	})
+	if err != nil {
+		return a.fail(err)
+	}
+	if err := os.WriteFile(opts.HTMLOut, page, 0o644); err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintf(a.Stdout, "mdpls  wrote %s\n", opts.HTMLOut)
+	return ExitOK
 }
 
 func (a *App) serve(ctx context.Context, opts cli.Options, cfg config.Config, cfgPath string) int {

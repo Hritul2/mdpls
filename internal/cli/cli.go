@@ -15,6 +15,7 @@ const (
 	CmdHelp
 	CmdVersion
 	CmdConfig
+	CmdExport // write one markdown file as a standalone HTML page
 )
 
 // Options is the parsed command line.
@@ -23,6 +24,7 @@ type Options struct {
 	Path    string // file or directory to serve/open; "" means the current directory
 	Port    int    // 0 means "use the configured port"
 	NoOpen  bool
+	HTMLOut string // --html: the file to write instead of serving
 }
 
 // Usage is printed for --help.
@@ -30,6 +32,7 @@ const Usage = `mdpls — preview a repo's markdown in the browser, live
 
 Usage:
   mdpls [path] [options]
+  mdpls <file.md> --html <out.html>
   mdpls config
 
   path           a markdown file (opened in the browser), a directory, or nothing
@@ -42,6 +45,9 @@ Commands:
 Options:
   --port <n>     first port to try (default from config: 1112). mdpls moves to
                  the next free port only if this one is already taken.
+  --html <file>  don't serve: write the markdown file as one standalone HTML
+                 page with the same styling (CSS inline; mermaid diagrams
+                 load from a CDN)
   --no-open      don't open the browser
   -v, --version  print the version
   -h, --help     show this help
@@ -70,6 +76,21 @@ func Parse(args []string) (Options, error) {
 		switch {
 		case a == "--no-open":
 			opts.NoOpen = true
+		case a == "--html" || strings.HasPrefix(a, "--html="):
+			var v string
+			if a == "--html" {
+				if i+1 >= len(args) {
+					return Options{}, fmt.Errorf("--html needs an output file")
+				}
+				i++
+				v = args[i]
+			} else {
+				v = strings.TrimPrefix(a, "--html=")
+			}
+			if v == "" {
+				return Options{}, fmt.Errorf("--html needs an output file")
+			}
+			opts.HTMLOut = v
 		case a == "--port" || strings.HasPrefix(a, "--port="):
 			var v string
 			if a == "--port" {
@@ -104,6 +125,15 @@ func Parse(args []string) (Options, error) {
 	}
 	if len(positional) == 1 {
 		opts.Path = positional[0]
+	}
+	if opts.HTMLOut != "" {
+		if opts.Path == "" {
+			return Options{}, fmt.Errorf("--html needs a markdown file to convert")
+		}
+		if opts.Port != 0 || opts.NoOpen {
+			return Options{}, fmt.Errorf("--html writes a file; --port and --no-open don't apply")
+		}
+		opts.Command = CmdExport
 	}
 	return opts, nil
 }

@@ -152,10 +152,33 @@ func TestPageDrawsMermaidWithoutLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(page), "/__mdpls/mermaid.js") {
-		t.Fatal("pages should load mermaid even when live reload is off")
+	if !strings.Contains(string(page), `"/__mdpls/mermaid.js"`) {
+		t.Fatalf("pages should load mermaid even when live reload is off:\n%s", page)
 	}
 	if len(MermaidJS) < 1<<20 {
 		t.Fatal("embedded mermaid bundle missing")
+	}
+}
+
+func TestStandalonePage(t *testing.T) {
+	page, err := Page(Doc{
+		Title: "a.md", Body: []byte(`<pre class="mermaid">graph TD</pre>`),
+		CSS: ".markdown-body > p { color: red; }\n", MermaidSrc: MermaidCDN,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(page)
+	if !strings.Contains(out, "<style>\n.markdown-body > p { color: red; }\n</style>") {
+		t.Fatalf("CSS should be inlined verbatim:\n%s", out)
+	}
+	if strings.Contains(out, "/__mdpls/") {
+		t.Fatalf("a standalone page must not reference the server:\n%s", out)
+	}
+	if !strings.Contains(out, `"https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"`) {
+		t.Fatalf("standalone page should load mermaid from the CDN:\n%s", out)
+	}
+	if strings.Contains(out, "EventSource") {
+		t.Fatal("standalone page should have no live reload")
 	}
 }

@@ -19,18 +19,31 @@ type Doc struct {
 	Body  []byte // trusted HTML fragment (from Markdown or the index)
 	Live  bool   // include the live-reload script
 	Index bool   // a directory listing: refresh on any markdown change
+
+	// Standalone pages (mdpls --html) carry their stylesheet inline and load
+	// mermaid from MermaidSrc; a served page links /__mdpls/style.css and
+	// loads the embedded bundle.
+	CSS        string
+	MermaidSrc string
 }
+
+// MermaidCDN is where standalone pages fetch mermaid from: the same version
+// as the embedded bundle.
+const MermaidCDN = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"
+
+const mermaidLocal = "/__mdpls/mermaid.js"
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
-<link rel="stylesheet" href="/__mdpls/style.css">
+{{if .CSS}}<style>
+{{.CSS}}</style>{{else}}<link rel="stylesheet" href="/__mdpls/style.css">{{end}}
 </head><body><main id="page"><article class="markdown-body" id="md">{{.Body}}</article></main>
 <a class="mdpls-credit" href="https://github.com/Hritul2" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>made by Hritul2</a>
 <script>
 // Mermaid: ` + "```mermaid" + ` blocks arrive as <pre class="mermaid"> holding the source.
-// The bundle is only fetched (from mdpls itself) when a page has one.
+// The bundle is only fetched when a page has one.
 (function () {
   var md = document.getElementById('md');
   var cache = {}, ready = null, queue = Promise.resolve(), seq = 0;
@@ -39,7 +52,7 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
     if (ready) return ready;
     ready = new Promise(function (ok, fail) {
       var s = document.createElement('script');
-      s.src = '/__mdpls/mermaid.js';
+      s.src = {{.MermaidSrc}};
       s.onload = function () {
         var cs = getComputedStyle(document.documentElement);
         function v(name) {
@@ -64,7 +77,7 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
         });
         ok(window.mermaid);
       };
-      s.onerror = function () { ready = null; fail(new Error('could not load /__mdpls/mermaid.js')); };
+      s.onerror = function () { ready = null; fail(new Error('could not load ' + s.src)); };
       document.head.appendChild(s);
     });
     return ready;
@@ -285,13 +298,19 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
 
 // Page wraps a fragment in a full HTML document.
 func Page(d Doc) ([]byte, error) {
+	src := d.MermaidSrc
+	if src == "" {
+		src = mermaidLocal
+	}
 	var buf bytes.Buffer
 	err := pageTmpl.Execute(&buf, struct {
-		Title string
-		Body  template.HTML
-		Live  bool
-		Index bool
-	}{d.Title, template.HTML(d.Body), d.Live, d.Index})
+		Title      string
+		Body       template.HTML
+		Live       bool
+		Index      bool
+		CSS        template.CSS
+		MermaidSrc string
+	}{d.Title, template.HTML(d.Body), d.Live, d.Index, template.CSS(d.CSS), src})
 	return buf.Bytes(), err
 }
 
